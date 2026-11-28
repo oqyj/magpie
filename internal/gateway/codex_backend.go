@@ -3223,15 +3223,26 @@ func reasoningTextRefused(model string) string { return "reasoning text\x00" + m
 // otherwise, #1411)
 var reasoningContentRefusal = lazyre.New(`input\[(\d+)\]\.content'?:? array too long`)
 
+// chatPartsRefusal is a Responses API that turns a request into Chat
+// Completions refusing a reasoning item's text as a content part, in
+// pydantic's words for a discriminated union: "ChatCompletionContent
+// PartTextParam.type Input should be 'text' [... 'reasoning_text']", and
+// the other parts named after it. It names no input item.
+var chatPartsRefusal = lazyre.New(`(?i)ChatCompletionContentPart\w+\.(?:type|image_url|input_audio|file)|Input should be '(?:text|image_url|input_audio|file)'|\bvalidation errors? for ValidatorIterator`)
+
 // refusesReasoningText is a 400 refusing the reasoning text in a Responses
-// request: the item the refusal names is reasoning with text in it.
+// request: the item the refusal names is reasoning with text in it, or it
+// refuses such a part by name.
 func refusesReasoningText(status int, b, body []byte) bool {
 	if !badRequest(status) {
 		return false
 	}
 	m := reasoningContentRefusal.FindSubmatch(b)
 	if m == nil {
-		return false
+		return chatPartsRefusal.Match(wordsOf(b)) && anyInputItem(body, func(it []byte) bool {
+			r := reasoningOf(it)
+			return r.typeOK && r.contentOK && r.reasoning && r.text
+		})
 	}
 	it := gjson.GetBytes(body, "input."+string(m[1]))
 	return it.Get("type").String() == "reasoning" && len(it.Get("content").Array()) > 0

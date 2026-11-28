@@ -284,6 +284,13 @@ type Request struct {
 	// Gemini's API of a model not named for images (drawCodeAssist).
 	draws bool
 
+	// reasoningTextOff: the upstream checks a Responses request's content
+	// parts as Chat Completions does, which takes no reasoning_text part
+	// (chatPartsRefusal), so buildResponses sends no reasoning item's text.
+	// Only a refusal tells such a host from DeepSeek's own, which wants
+	// the text back (#388, #1104).
+	reasoningTextOff bool
+
 	// strictSaid has a Chat request's tools say strict as each is set,
 	// false included, as OpenCode's own do: Zen's free tier
 	// (zenFreeTools).

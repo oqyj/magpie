@@ -1427,7 +1427,10 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 	// the thinking mode must be passed back", #388). Only a DeepSeek model
 	// gets it: OpenAI's and those in front of it read only their own
 	// sealed reasoning, and may refuse an item without it.
-	replay := replaysReasoning(model, host)
+	// An upstream that turned a reasoning_text part away (Request.
+	// reasoningTextOff) keeps none: no " " is put ahead of a step either,
+	// which earns the same refusal.
+	replay := replaysReasoning(model, host) && !r.reasoningTextOff
 	var input []any
 	// a deferred tool a result loaded goes in an additional_tools item
 	// after that result and the results beside it, once, where the

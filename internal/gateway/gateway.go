@@ -7460,9 +7460,10 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// Ark takes web_search in the shape its docs give, and only the include
 		// values it knows (search_ark.go)
 		body = forArkSearch(p, body)
-		if replay {
+		if replay && s.fits(p.ID, reasoningTextRefused(model), proto) {
 			// its reasoning goes back as text, never left out: DeepSeek
-			// refuses a request without it (#1104)
+			// refuses a request without it (#1104), as far as this host
+			// hasn't turned a reasoning_text part away (chatPartsRefusal)
 			body = withReasoningText(body)
 		} else {
 			if strings.HasSuffix(p.VendorHost(), "openai.com") || p.IsAzure() || !s.fits(p.ID, bareReasoningRefused(model), proto) {
@@ -8014,11 +8015,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 				}
 			}
 		}
-		if len(fs) == 0 && len(ms) == 0 && proto == provider.Responses && !replay && refusesReasoningText(res.StatusCode, b, body) {
+		if len(fs) == 0 && len(ms) == 0 && proto == provider.Responses && refusesReasoningText(res.StatusCode, b, body) {
 			// and reasoning with its text in it, which a relay in front
 			// of OpenAI turns away as OpenAI does ("Invalid
-			// 'input[n].content': array too long", #1411): asked once
-			// more without it, and not sent it again
+			// 'input[n].content': array too long", #1411), or turns away
+			// naming the part as a Chat Completions schema does
+			// (chatPartsRefusal): asked once more without it, and not
+			// sent it again
 			if nb := withoutReasoningText(body); !bytes.Equal(nb, body) {
 				refused = append(refused, reasoningTextRefused(model))
 				body = nb
@@ -9436,6 +9439,18 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			s.markUnfit(p.ID, outputFillRefused(model), to)
 			r := *req
 			r.MaxTokens, req, filledOutput = 0, &r, false
+			continue
+		}
+		if to == provider.Responses && badRequest(res.StatusCode) && !req.reasoningTextOff && refusesReasoningText(res.StatusCode, b, body) {
+			// reasoning with its text in it turned away by a Responses
+			// API that checks a request's content parts as Chat
+			// Completions does, which takes none (chatPartsRefusal):
+			// asked again without it, and so from then on. The field is
+			// on the request, not a rewrite of the body, because every
+			// try is built from it again.
+			log.Printf("gateway: %s turned away a reasoning_text part for %s (%d); sending none from now on", p.ID, model, res.StatusCode)
+			r := *req
+			r.reasoningTextOff, req = true, &r
 			continue
 		}
 		if to == provider.Responses && badRequest(res.StatusCode) && idlessReasoningRefusal.Match(wordsOf(b)) &&
